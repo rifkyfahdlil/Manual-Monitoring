@@ -380,9 +380,55 @@
     <footer class="bg-white border-t border-slate-200 mt-auto">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
             <span>&copy; 2026 PT. Ungaran Sari Garment – Unit Karangjati. Dashboard Laporan Produksi Harian.</span>
-            <span>Didukung oleh SheetJS &amp; Chart.js</span>
+            <div class="flex items-center gap-3">
+                <span id="firebaseStatus" class="inline-flex items-center gap-1.5 text-slate-500">
+                    <span class="w-2 h-2 rounded-full bg-slate-300"></span>
+                    Menghubungkan...
+                </span>
+                <span class="text-slate-300">•</span>
+                <span>Didukung oleh SheetJS &amp; Chart.js</span>
+            </div>
         </div>
     </footer>
+
+    <!-- Firebase SDK Initialization -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAnalytics, isSupported } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-analytics.js";
+
+        // Konfigurasi Firebase Anda
+        const firebaseConfig = {
+            apiKey: "AIzaSyBlr8pxEOC39Y5EtttEqB37BRM5phI4LDk",
+            authDomain: "manual-monitoring.firebaseapp.com",
+            projectId: "manual-monitoring",
+            storageBucket: "manual-monitoring.firebasestorage.app",
+            messagingSenderId: "696421372656",
+            appId: "1:696421372656:web:448e512d6b04968d9a2835",
+            measurementId: "G-WD8YSB0VY6"
+        };
+
+        try {
+            const app = initializeApp(firebaseConfig);
+            const statusEl = document.getElementById("firebaseStatus");
+
+            // Inisialisasi Analytics hanya jika didukung oleh browser/lingkungan saat ini
+            isSupported().then((supported) => {
+                if (supported) {
+                    getAnalytics(app);
+                }
+            }).catch((err) => console.warn("Analytics tidak aktif:", err));
+
+            if (statusEl) {
+                statusEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> Terhubung (manual-monitoring)`;
+            }
+        } catch (error) {
+            console.error("Gagal inisialisasi Firebase:", error);
+            const statusEl = document.getElementById("firebaseStatus");
+            if (statusEl) {
+                statusEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-500"></span> Koneksi gagal`;
+            }
+        }
+    </script>
 
     <!-- Application Logic -->
     <script>
