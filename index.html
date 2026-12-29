@@ -164,6 +164,14 @@
                             <option value="KAMIS">KAMIS</option>
                         </select>
                     </div>
+                    <!-- Filter Tanggal -->
+                    <div class="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2">
+                        <label for="filterTanggal" class="text-xs font-medium text-slate-500 whitespace-nowrap">Tanggal:</label>
+                        <select id="filterTanggal"
+                            class="w-full sm:w-44 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
+                            <option value="ALL">Semua Tanggal</option>
+                        </select>
+                    </div>
                     <!-- Filter Line -->
                     <div class="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2">
                         <label for="filterLine" class="text-xs font-medium text-slate-500 whitespace-nowrap">Line:</label>
@@ -682,6 +690,7 @@
                     }
 
                     productionData = parsedRecords;
+                    populateDateFilter();
                     const sourceLabel = `${file.name} (${parsedRecords.length} baris aktif dimuat)`;
                     const periodLabel = file.name.replace(/\.(xlsx|xls)$/i, "");
                     document.getElementById("dataSourceInfo").innerHTML =
@@ -711,8 +720,10 @@
         function resetToDefaultData() {
             productionData = JSON.parse(JSON.stringify(DEFAULT_DATA));
             document.getElementById("filterHari").value = "ALL";
+            document.getElementById("filterTanggal").value = "ALL";
             document.getElementById("filterLine").value = "ALL";
             document.getElementById("tableSearch").value = "";
+            populateDateFilter();
             const defaultSource = "L KRJ 18 - 24 DES 2026.xlsx (Data Bawaan • 12 baris aktif)";
             const defaultPeriod = "18 – 24 Desember 2026";
             document.getElementById("dataSourceInfo").innerHTML =
@@ -729,6 +740,7 @@
         // Ekspos helper agar modul Firebase dapat memperbarui UI saat data cloud diterima
         window.applyCloudData = function (records, sourceName, periodLabel) {
             productionData = records;
+            populateDateFilter();
             if (sourceName) {
                 document.getElementById("dataSourceInfo").innerHTML =
                     `Sumber saat ini: <span class="font-semibold text-emerald-700">${sourceName} (Tersimpan di Cloud)</span>`;
@@ -744,19 +756,36 @@
         // ============================================================
         // 4. FILTERING & DASHBOARD UPDATE
         // ============================================================
+        function populateDateFilter() {
+            const select = document.getElementById("filterTanggal");
+            if (!select) return;
+            const currentVal = select.value;
+            const uniqueDates = [...new Set(productionData.map(item => item.tanggal).filter(Boolean))].sort();
+            select.innerHTML = `<option value="ALL">Semua Tanggal</option>`;
+            uniqueDates.forEach(tgl => {
+                const opt = document.createElement("option");
+                opt.value = tgl;
+                opt.textContent = tgl;
+                select.appendChild(opt);
+            });
+            select.value = uniqueDates.includes(currentVal) ? currentVal : "ALL";
+        }
+
         function getFilteredData() {
             const hari = document.getElementById("filterHari").value;
+            const tanggal = document.getElementById("filterTanggal").value;
             const line = document.getElementById("filterLine").value;
             const search = document.getElementById("tableSearch").value.trim().toLowerCase();
 
             return productionData.filter(item => {
                 const matchHari = hari === "ALL" || item.hari === hari;
+                const matchTanggal = tanggal === "ALL" || item.tanggal === tanggal;
                 const matchLine = line === "ALL" || item.line.toUpperCase().includes(line);
                 const matchSearch = !search ||
                     item.hari.toLowerCase().includes(search) ||
                     item.tanggal.toLowerCase().includes(search) ||
                     item.line.toLowerCase().includes(search);
-                return matchHari && matchLine && matchSearch;
+                return matchHari && matchTanggal && matchLine && matchSearch;
             });
         }
 
@@ -1057,6 +1086,7 @@
         // 6. EVENT LISTENERS & INIT
         // ============================================================
         document.getElementById("filterHari").addEventListener("change", updateDashboard);
+        document.getElementById("filterTanggal").addEventListener("change", updateDashboard);
         document.getElementById("filterLine").addEventListener("change", updateDashboard);
         document.getElementById("tableSearch").addEventListener("input", updateDashboard);
 
@@ -1093,6 +1123,7 @@
 
         // Initialize on load
         window.addEventListener("DOMContentLoaded", () => {
+            populateDateFilter();
             updateDashboard();
         });
     </script>
