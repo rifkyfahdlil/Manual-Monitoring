@@ -395,6 +395,8 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAnalytics, isSupported } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-analytics.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // Konfigurasi Firebase Anda
         const firebaseConfig = {
@@ -407,27 +409,96 @@
             measurementId: "G-WD8YSB0VY6"
         };
 
-        try {
-            const app = initializeApp(firebaseConfig);
-            const statusEl = document.getElementById("firebaseStatus");
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'manual-monitoring';
+        let db = null;
+        let currentUser = null;
+        let reportDocRef = null;
 
-            // Inisialisasi Analytics hanya jika didukung oleh browser/lingkungan saat ini
-            isSupported().then((supported) => {
-                if (supported) {
-                    getAnalytics(app);
-                }
-            }).catch((err) => console.warn("Analytics tidak aktif:", err));
-
-            if (statusEl) {
-                statusEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> Terhubung (manual-monitoring)`;
+        // Fungsi global untuk menyimpan data ke Firestore
+        window.saveDataToCloud = async function (records, sourceName, periodLabel) {
+            if (!db || !reportDocRef) {
+                console.warn("Database belum siap untuk menyimpan.");
+                return false;
             }
-        } catch (error) {
-            console.error("Gagal inisialisasi Firebase:", error);
+            try {
+                await setDoc(reportDocRef, {
+                    records: JSON.stringify(records),
+                    sourceName: sourceName,
+                    periodLabel: periodLabel,
+                    updatedAt: new Date().toISOString()
+                });
+                return true;
+            } catch (err) {
+                console.error("Gagal menyimpan ke Firestore:", err);
+                if (typeof window.showToast === "function") {
+                    window.showToast("Gagal menyimpan ke database. Pastikan aturan Firestore mengizinkan baca/tulis.", "error");
+                }
+                return false;
+            }
+        };
+
+        async function initFirebase() {
             const statusEl = document.getElementById("firebaseStatus");
-            if (statusEl) {
-                statusEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-500"></span> Koneksi gagal`;
+            try {
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                const auth = getAuth(app);
+
+                // Autentikasi bersifat opsional jika Authentication belum diaktifkan di Console
+                try {
+                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                        const cred = await signInWithCustomToken(auth, __initial_auth_token);
+                        currentUser = cred.user;
+                    } else {
+                        const cred = await signInAnonymously(auth);
+                        currentUser = cred.user;
+                    }
+                } catch (authErr) {
+                    console.warn("Firebase Auth belum aktif atau gagal, melanjutkan tanpa Auth:", authErr.code || authErr.message);
+                }
+
+                // Gunakan path standar agar mudah diakses & dikelola
+                reportDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'production_reports', 'latest');
+
+                // Pantau perubahan data secara real-time
+                onSnapshot(reportDocRef, (snapshot) => {
+                    if (snapshot.exists()) {
+                        const cloud = snapshot.data();
+                        if (cloud && cloud.records) {
+                            try {
+                                const parsed = JSON.parse(cloud.records);
+                                if (Array.isArray(parsed) && parsed.length > 0 && typeof window.applyCloudData === "function") {
+                                    window.applyCloudData(parsed, cloud.sourceName, cloud.periodLabel);
+                                }
+                            } catch (e) {
+                                console.error("Gagal parsing data dari cloud:", e);
+                            }
+                        }
+                    }
+                    if (statusEl) {
+                        statusEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> Tersinkron (manual-monitoring)`;
+                    }
+                }, (error) => {
+                    console.error("Firestore onSnapshot error:", error);
+                    if (statusEl) {
+                        statusEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500"></span> Koneksi DB terbatas`;
+                    }
+                });
+
+                // Inisialisasi Analytics jika didukung
+                isSupported().then((supported) => {
+                    if (supported) getAnalytics(app);
+                }).catch((err) => console.warn("Analytics tidak aktif:", err));
+
+            } catch (error) {
+                console.error("Gagal inisialisasi Firebase:", error);
+                if (statusEl) {
+                    statusEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-500"></span> Koneksi gagal`;
+                }
             }
         }
+
+        initFirebase();
     </script>
 
     <!-- Application Logic -->
@@ -611,13 +682,24 @@
                     }
 
                     productionData = parsedRecords;
+                    const sourceLabel = `${file.name} (${parsedRecords.length} baris aktif dimuat)`;
+                    const periodLabel = file.name.replace(/\.(xlsx|xls)$/i, "");
                     document.getElementById("dataSourceInfo").innerHTML =
-                        `Sumber saat ini: <span class="font-semibold text-emerald-700">${file.name} (${parsedRecords.length} baris aktif dimuat)</span>`;
+                        `Sumber saat ini: <span class="font-semibold text-emerald-700">${sourceLabel}</span>`;
                     document.getElementById("periodBadge").innerHTML =
-                        `<i class="fa-regular fa-calendar text-indigo-500"></i> ${file.name.replace(/\.(xlsx|xls)$/i, "")}`;
+                        `<i class="fa-regular fa-calendar text-indigo-500"></i> ${periodLabel}`;
 
                     updateDashboard();
                     showToast(`Berhasil memuat <strong>${file.name}</strong> dengan <strong>${parsedRecords.length}</strong> data aktif.`, "success");
+
+                    // Simpan otomatis ke Firestore
+                    if (typeof window.saveDataToCloud === "function") {
+                        window.saveDataToCloud(parsedRecords, sourceLabel, periodLabel).then((saved) => {
+                            if (saved) {
+                                showToast("Data berhasil disimpan ke database cloud.", "info");
+                            }
+                        });
+                    }
                 } catch (err) {
                     console.error(err);
                     showToast("Gagal membaca file Excel. Pastikan file tidak rusak atau terenkripsi.", "error");
@@ -631,13 +713,33 @@
             document.getElementById("filterHari").value = "ALL";
             document.getElementById("filterLine").value = "ALL";
             document.getElementById("tableSearch").value = "";
+            const defaultSource = "L KRJ 18 - 24 DES 2026.xlsx (Data Bawaan • 12 baris aktif)";
+            const defaultPeriod = "18 – 24 Desember 2026";
             document.getElementById("dataSourceInfo").innerHTML =
-                `Sumber saat ini: <span class="font-medium text-slate-700">L KRJ 18 - 24 DES 2026.xlsx (Data Bawaan • 12 baris aktif)</span>`;
+                `Sumber saat ini: <span class="font-medium text-slate-700">${defaultSource}</span>`;
             document.getElementById("periodBadge").innerHTML =
-                `<i class="fa-regular fa-calendar text-indigo-500"></i> 18 – 24 Desember 2026`;
+                `<i class="fa-regular fa-calendar text-indigo-500"></i> ${defaultPeriod}`;
             updateDashboard();
+            if (typeof window.saveDataToCloud === "function") {
+                window.saveDataToCloud(productionData, defaultSource, defaultPeriod);
+            }
             showToast("Data berhasil dikembalikan ke laporan awal (18 – 24 Desember 2026).", "info");
         }
+
+        // Ekspos helper agar modul Firebase dapat memperbarui UI saat data cloud diterima
+        window.applyCloudData = function (records, sourceName, periodLabel) {
+            productionData = records;
+            if (sourceName) {
+                document.getElementById("dataSourceInfo").innerHTML =
+                    `Sumber saat ini: <span class="font-semibold text-emerald-700">${sourceName} (Tersimpan di Cloud)</span>`;
+            }
+            if (periodLabel) {
+                document.getElementById("periodBadge").innerHTML =
+                    `<i class="fa-regular fa-calendar text-indigo-500"></i> ${periodLabel}`;
+            }
+            updateDashboard();
+        };
+        window.showToast = showToast;
 
         // ============================================================
         // 4. FILTERING & DASHBOARD UPDATE
